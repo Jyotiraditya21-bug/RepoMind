@@ -42,9 +42,16 @@ class FileOrMemoryStore(BaseStore):
 
     def _atomic_write_json(self, file_path: str, data: Any):
         temp_file = f"{file_path}.tmp.{os.getpid()}.{threading.get_ident()}"
-        with open(temp_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        os.replace(temp_file, file_path)
+        try:
+            with open(temp_file, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(temp_file, file_path)
+        except Exception:
+            try:
+                os.unlink(temp_file)
+            except FileNotFoundError:
+                pass
+            raise
 
     def _read_json(self, file_path: str, default: Any) -> Any:
         if not os.path.exists(file_path):
@@ -94,9 +101,19 @@ class FileOrMemoryStore(BaseStore):
                     logger.error("Failed to persist daily counter: %s", e)
             return day_entry["count"]
 
+    def _sanitize_cache_key(self, key: str) -> Optional[str]:
+        if not key:
+            return None
+        clean_key = os.path.basename(key)
+        if not clean_key or clean_key in (".", ".."):
+            return None
+        return clean_key
+
     def get_cache(self, key: str) -> Optional[Dict[str, Any]]:
         # Key sanitization to prevent path traversal
-        clean_key = os.path.basename(key)
+        clean_key = self._sanitize_cache_key(key)
+        if not clean_key:
+            return None
         cache_file = os.path.join(self.cache_dir, f"{clean_key}.json")
         if not os.path.exists(cache_file):
             return None
@@ -108,7 +125,9 @@ class FileOrMemoryStore(BaseStore):
             return None
 
     def set_cache(self, key: str, payload: Dict[str, Any]) -> bool:
-        clean_key = os.path.basename(key)
+        clean_key = self._sanitize_cache_key(key)
+        if not clean_key:
+            return False
         cache_file = os.path.join(self.cache_dir, f"{clean_key}.json")
         try:
             with self.lock:

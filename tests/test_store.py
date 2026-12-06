@@ -59,3 +59,15 @@ def test_store_persistence_failure_resilience(monkeypatch):
         # Counter should handle the error gracefully without raising unhandled exception
         count = store.increment_user_counter("client_123")
         assert count == 1
+        # Temp file should be cleaned up on failure
+        leftover_tmps = [f for f in os.listdir(tmpdir) if ".tmp." in f]
+        assert leftover_tmps == []
+
+
+def test_store_rejects_invalid_cache_keys():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = FileOrMemoryStore(tmpdir)
+        for bad_key in ("", ".", "..", "nested/.."):
+            assert store.set_cache(bad_key, {"a": 1}) is False
+            assert store.get_cache(bad_key) is None
+        assert os.listdir(tmpdir) == []
