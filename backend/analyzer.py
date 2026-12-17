@@ -363,6 +363,9 @@ def build_dependency_graph(repo_dir: str, file_paths: list[str]) -> dict:
             if mod_name.endswith(".__init__"):
                 mod_name = mod_name[:-9]
             module_to_file[mod_name] = f
+            # Support standard Python src/ package layout imports (e.g. src/pkg/mod.py -> pkg.mod)
+            if mod_name.startswith("src."):
+                module_to_file.setdefault(mod_name[4:], f)
 
     all_files_set = set(file_paths)
     for f in file_paths:
