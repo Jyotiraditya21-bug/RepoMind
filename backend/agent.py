@@ -31,19 +31,40 @@ def get_runtime_mode() -> str:
     return "AI mode"
 
 
+from urllib.parse import quote, urlparse
+
 def generate_source_link(path: str, repo_url: str = "", commit_hash: str = "") -> str:
     """
     Constructs a valid GitHub source link for a file.
-    Never returns a local file:// link.
+    Never returns a local file:// link or trusts non-GitHub hosts.
     """
-    clean_path = path.strip("/").replace("\\", "/")
-    if repo_url and "github.com" in repo_url:
-        base_url = repo_url.rstrip("/")
-        if base_url.endswith(".git"):
-            base_url = base_url[:-4]
-        ref = commit_hash if commit_hash and len(commit_hash) >= 7 else "main"
-        return f"{base_url}/blob/{ref}/{clean_path}"
-    return f"https://github.com/search?q={clean_path}"
+    raw_segments = path.replace("\\", "/").split("/")
+    safe_segments = [
+        seg for seg in raw_segments if seg and seg not in (".", "..")
+    ]
+    clean_path = "/".join(safe_segments)
+    encoded_path = "/".join(quote(seg, safe="") for seg in safe_segments)
+
+    if repo_url:
+        parsed = urlparse(repo_url.strip())
+        host = (parsed.hostname or "").lower()
+        repo_parts = [p for p in parsed.path.split("/") if p]
+        if (
+            parsed.scheme == "https"
+            and host in ("github.com", "www.github.com")
+            and len(repo_parts) >= 2
+        ):
+            owner = repo_parts[0]
+            repo = repo_parts[1][:-4] if repo_parts[1].endswith(".git") else repo_parts[1]
+            if owner and repo:
+                ref = (
+                    commit_hash
+                    if commit_hash and re.fullmatch(r"[0-9a-fA-F]{7,40}", commit_hash)
+                    else "main"
+                )
+                return f"https://github.com/{quote(owner, safe='')}/{quote(repo, safe='')}/blob/{ref}/{encoded_path}"
+
+    return f"https://github.com/search?q={quote(clean_path, safe='')}"
 
 
 # ==========================================
